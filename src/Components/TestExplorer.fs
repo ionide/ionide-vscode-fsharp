@@ -294,7 +294,7 @@ type TestResult =
     {
         /// The `Id` of the test FSAC reported this result for. `None` for results read from TRX.
         ServerId: string option
-       
+
         FullTestName: string
         Outcome: TestResultOutcome
         Output: string option
@@ -838,9 +838,11 @@ module TestItem =
                 [| testItem |]
             else
                 let runnableChildren = testItem.children.TestItems() |> Array.collect visit
-                if testItem.IsRunnable = Some true 
-                then [| testItem; yield! runnableChildren |]
-                else runnableChildren
+
+                if testItem.IsRunnable = Some true then
+                    [| testItem; yield! runnableChildren |]
+                else
+                    runnableChildren
 
         visit root
 
@@ -890,7 +892,7 @@ module TestItem =
 
     type TestItemBuilder =
         {
-           
+
             id: TestId
             label: string
             uri: Uri option
@@ -898,7 +900,7 @@ module TestItem =
             children: TestItem array
             // i.e. NUnit. Used for an Nunit-specific workaround
             testFramework: TestFrameworkId option
-       
+
             /// The `Id` FSAC reported for the test, if FSAC reported it and it is not a grouping.
             serverId: string option
             isRunnable: bool option
@@ -952,7 +954,7 @@ module TestItem =
                     children = namedNode.Children |> Array.map recurse
                     testFramework = None
                     serverId = None
-                    isRunnable =  namedNode.Children.Length = 0 |> Some
+                    isRunnable = namedNode.Children.Length = 0 |> Some
                 }
 
         recurse hierarchy
@@ -1014,7 +1016,7 @@ module TestItem =
                 children = children
                 testFramework = None
                 serverId = None
-                isRunnable = Some false 
+                isRunnable = Some false
             }
 
 
@@ -1083,9 +1085,7 @@ module TestItem =
             let childrenOf parentId =
                 byParent |> Map.tryFind parentId |> Option.defaultValue [||]
 
-            let rec recurse
-                (dto: TestItemDTO)
-                : TestName.NameHierarchy<TestItemDTO> =
+            let rec recurse (dto: TestItemDTO) : TestName.NameHierarchy<TestItemDTO> =
 
                 {
                     TestName.NameHierarchy.Data = Some dto
@@ -1256,9 +1256,11 @@ module ProjectExt =
     let isTestProject (project: Project) =
         let testProjectIndicators =
             set
-                [ "Microsoft.TestPlatform.TestHost"
-                  "Microsoft.NET.Test.Sdk"
-                  "Microsoft.Testing.Platform" ]
+                [
+                    "Microsoft.TestPlatform.TestHost"
+                    "Microsoft.NET.Test.Sdk"
+                    "Microsoft.Testing.Platform"
+                ]
 
         project.Info.IsTestProject
         || project.PackageReferences
