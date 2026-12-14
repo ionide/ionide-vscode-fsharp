@@ -1,3 +1,8 @@
+### 8.2.0 - 14.12.2026
+
+* [Test Explorer support for Microsoft.Testing.Platform](https://github.com/ionide/ionide-vscode-fsharp/pull/2180). Test projects that run on Microsoft.Testing.Platform are discovered, run and debugged from the test explorer, next to VSTest projects. The support is experimental and off by default: turn it on with the `FSharp.enableTestingPlatform` setting and restart. FSAC now builds the test tree for both platforms, and a test is labeled by its name below its parent, so xUnit and Expecto tests no longer show their full names. (Thanks @shayanhabibi and @farlee2121!)
+* Update to FSAC 0.88.0. With `FSharp.enableAnalyzers`, FSAC only loads custom analyzers built against FSharp.Analyzers.SDK 0.43, such as Ionide.Analyzers 0.22.0. The built-in analyzers are not affected. Check out the release notes for [0.87.0](https://github.com/ionide/FsAutoComplete/releases/tag/v0.87.0) and [0.88.0](https://github.com/ionide/FsAutoComplete/releases/tag/v0.88.0) for more details.
+
 ### 8.1.0 - 25.10.2026
 
 * Support `.slnx` solutions. Ionide now activates on a workspace with an `.slnx` file, reloads the workspace when one is created or changed, and accepts an `.slnx` file in `FSharp.workspacePath`. Before, an `.slnx` path in that setting was ignored. [#2183](https://github.com/ionide/ionide-vscode-fsharp/pull/2183)
