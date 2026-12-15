@@ -3,6 +3,7 @@ namespace Ionide.VSCode.FSharp
 open System
 open Fable.Core
 open Fable.Core.JsInterop
+open Fable.Import.VSCode
 open Fable.Import.VSCode.Vscode
 open Ionide.VSCode.Helpers
 open DTO
@@ -177,13 +178,24 @@ module InfoPanel =
             else
                 None
 
+        /// Counts the clicks on documentation links.
+        /// A reply to a request from before the latest click is dropped, so the linked documentation stays visible.
+        let mutable private linkClicks = 0
+
+        /// True from a click on a documentation link until the next cursor or hover update.
+        let mutable showsLink = false
+
         let update (textEditor: TextEditor) (selections: ResizeArray<Selection>) =
             promise {
                 if isFsharpTextEditor textEditor && selections.Count > 0 && panel.IsSome then
                     let doc = textEditor.document
                     let pos = selections.[0].active
+                    showsLink <- false
+                    let clicks = linkClicks
                     let! res = LanguageService.documentation doc.uri (int pos.line) (int pos.character)
-                    res |> Option.bind mapContent |> Option.iter setContent
+
+                    if clicks = linkClicks then
+                        res |> Option.bind mapContent |> Option.iter setContent
                 else
                     return ()
             }
@@ -193,17 +205,26 @@ module InfoPanel =
             promise {
                 if isFsharpTextEditor textEditor && panel.IsSome then
                     let doc = textEditor.document
+                    showsLink <- false
+                    let clicks = linkClicks
                     let! res = LanguageService.documentation doc.uri (int pos.line) (int pos.character)
-                    res |> Option.bind mapContent |> Option.iter setContent
+
+                    if clicks = linkClicks then
+                        res |> Option.bind mapContent |> Option.iter setContent
                 else
                     return ()
             }
             |> ignore
 
-        let updateOnLink xmlSig assemblyName =
+        let updateOnLink request =
             promise {
-                let! res = LanguageService.documentationForSymbol xmlSig assemblyName
-                res |> Option.bind mapContent |> Option.iter setContent
+                showsLink <- true
+                linkClicks <- linkClicks + 1
+                let clicks = linkClicks
+                let! res = LanguageService.documentationForSymbol request
+
+                if clicks = linkClicks then
+                    res |> Option.bind mapContent |> Option.iter setContent
             }
 
     let mutable private timer = None
@@ -215,7 +236,8 @@ module InfoPanel =
             timer <- None
         | _ -> ()
 
-    let private openPanel () =
+    /// <param name="showCursorSymbol">Fill a newly created panel with the documentation of the symbol at the cursor</param>
+    let private revealPanel (showCursorSymbol: bool) =
         promise {
             match Panel.panel with
             | Some p -> p.reveal (!! -2, true)
@@ -243,13 +265,13 @@ module InfoPanel =
 
                 p.onDidDispose.Invoke(!!onClose) |> ignore
                 Panel.panel <- Some p
-                let textEditor = window.activeTextEditor.Value
-                let selection = textEditor.selections
 
-                do
-                    if not Panel.locked then
-                        Panel.update textEditor selection
+                if showCursorSymbol && not Panel.locked then
+                    let textEditor = window.activeTextEditor.Value
+                    Panel.update textEditor textEditor.selections
         }
+
+    let private openPanel () = revealPanel true
 
     let private updatePanel () =
         match Panel.panel with
@@ -259,16 +281,35 @@ module InfoPanel =
             Panel.update textEditor selection
         | None -> openPanel () |> ignore
 
+    let private isOpenDocument (fileName: string) =
+        let uri = (vscode.Uri.file fileName).toString()
+        workspace.textDocuments |> Seq.exists (fun doc -> doc.uri.toString () = uri)
+
     let private showDocumentation o =
         // If the panel doesn't exist, open it
         // This happens when using click on "Open documentation" from inside
         // the tooltip
         promise {
+            // A pending cursor or hover update would replace the linked documentation
+            clearTimer ()
+
             match Panel.panel with
             | Some _ -> ()
-            | None -> do! openPanel ()
+            | None -> do! revealPanel false
 
-            do! Panel.updateOnLink !!o?XmlDocSig !!o?AssemblyName
+            // FSAC has no type check for a closed document.
+            // Without a file name it uses the type check of its last documentation request.
+            let fileName = !!o?FileName |> Option.filter isOpenDocument
+
+            do!
+                Panel.updateOnLink
+                    {
+                        XmlSig = !!o?XmlDocSig
+                        Assembly = !!o?AssemblyName
+                        FileName = fileName
+                        Line = !!o?Line
+                        Character = !!o?Character
+                    }
         }
 
     let private selectionChanged (event: TextEditorSelectionChangeEvent) =
@@ -280,7 +321,11 @@ module InfoPanel =
 
 
     let private documentParsedHandler (event: Notifications.DocumentParsedEvent) =
-        if event.document = window.activeTextEditor.Value.document && not Panel.locked then
+        if
+            event.document = window.activeTextEditor.Value.document
+            && not Panel.locked
+            && not Panel.showsLink
+        then
             clearTimer ()
             Panel.update window.activeTextEditor.Value window.activeTextEditor.Value.selections
 
