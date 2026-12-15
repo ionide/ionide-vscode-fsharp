@@ -48,11 +48,14 @@ module DTO =
           DisableInMemoryProjectReferences: bool }
 
     type DocumentationForSymbolRequest =
-        { XmlSig: string
-          Assembly: string
-          FileName: string option
-          Line: int option
-          Character: int option }
+        {
+            XmlSig: string
+            Assembly: string
+            /// The document the link came from. FSAC resolves the symbol in the type check of that document.
+            FileName: string option
+            Line: int option
+            Character: int option
+        }
 
     type OverloadSignature = { Signature: string; Comment: string }
 

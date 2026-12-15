@@ -12,50 +12,6 @@ module node = Node.Api
 
 module InfoPanel =
 
-    let private logger =
-        ConsoleAndOutputChannelLogger(Some "InfoPanel", Level.DEBUG, Some defaultOutputChannel, Some Level.DEBUG)
-
-    [<Emit("(function() { return $0(Array.prototype.slice.call(arguments)); })")>]
-    let private variadicCommandHandler<'T> (_f: ResizeArray<obj> -> 'T) : obj = jsNative
-
-    type private ShowDocumentationRequest =
-        { XmlDocSig: string
-          AssemblyName: string
-          FileName: string option
-          Line: int option
-          Character: int option }
-
-    let private isShowDocumentationRequest (value: obj) =
-        not (isNullOrUndefined value)
-        && JS.isDefined value?XmlDocSig
-        && JS.isDefined value?AssemblyName
-
-    let private tryGetOptionalValue<'T> (value: obj) =
-        if isNullOrUndefined value then
-            None
-        else
-            Some(unbox<'T> value)
-
-    let private toShowDocumentationRequest (o: obj) : ShowDocumentationRequest =
-        { XmlDocSig = unbox o?XmlDocSig
-          AssemblyName = unbox o?AssemblyName
-          FileName = tryGetOptionalValue<string> o?FileName
-          Line = tryGetOptionalValue<int> o?Line
-          Character = tryGetOptionalValue<int> o?Character }
-
-    let private toDocumentationRequest (request: ShowDocumentationRequest) : DocumentationForSymbolRequest =
-        { XmlSig = request.XmlDocSig
-          Assembly = request.AssemblyName
-          FileName = request.FileName
-          Line = request.Line
-          Character = request.Character }
-
-    let private tryGetShowDocumentationRequest (value: obj) =
-        if isShowDocumentationRequest value then
-            Some(toShowDocumentationRequest value)
-        else
-            None
-
     let private isFsharpTextEditor (textEditor: TextEditor) =
         if JS.isDefined textEditor && JS.isDefined textEditor.document then
             let doc = textEditor.document
@@ -228,13 +184,24 @@ module InfoPanel =
             else
                 None
 
+        /// Counts the clicks on documentation links.
+        /// A reply to a request from before the latest click is dropped, so the linked documentation stays visible.
+        let mutable private linkClicks = 0
+
+        /// True from a click on a documentation link until the next cursor or hover update.
+        let mutable showsLink = false
+
         let update (textEditor: TextEditor) (selections: ResizeArray<Selection>) =
             promise {
                 if isFsharpTextEditor textEditor && selections.Count > 0 && panel.IsSome then
                     let doc = textEditor.document
                     let pos = selections.[0].active
+                    showsLink <- false
+                    let clicks = linkClicks
                     let! res = LanguageService.documentation doc.uri (int pos.line) (int pos.character)
-                    res |> Option.bind mapContent |> Option.iter setContent
+
+                    if clicks = linkClicks then
+                        res |> Option.bind mapContent |> Option.iter setContent
                 else
                     return ()
             }
@@ -244,8 +211,12 @@ module InfoPanel =
             promise {
                 if isFsharpTextEditor textEditor && panel.IsSome then
                     let doc = textEditor.document
+                    showsLink <- false
+                    let clicks = linkClicks
                     let! res = LanguageService.documentation doc.uri (int pos.line) (int pos.character)
-                    res |> Option.bind mapContent |> Option.iter setContent
+
+                    if clicks = linkClicks then
+                        res |> Option.bind mapContent |> Option.iter setContent
                 else
                     return ()
             }
@@ -253,12 +224,16 @@ module InfoPanel =
 
         let updateOnLink request =
             promise {
+                showsLink <- true
+                linkClicks <- linkClicks + 1
+                let clicks = linkClicks
                 let! res = LanguageService.documentationForSymbol request
-                res |> Option.bind mapContent |> Option.iter setContent
+
+                if clicks = linkClicks then
+                    res |> Option.bind mapContent |> Option.iter setContent
             }
 
     let mutable private timer = None
-    let mutable private lastTooltipPosition: Position option = None
 
     let private clearTimer () =
         match timer with
@@ -267,7 +242,8 @@ module InfoPanel =
             timer <- None
         | _ -> ()
 
-    let private openPanel () =
+    /// <param name="showCursorSymbol">Fill a newly created panel with the documentation of the symbol at the cursor</param>
+    let private revealPanel (showCursorSymbol: bool) =
         promise {
             match Panel.panel with
             | Some p -> p.reveal (!! -2, true)
@@ -293,13 +269,13 @@ module InfoPanel =
 
                 p.onDidDispose.Invoke(!!onClose) |> ignore
                 Panel.panel <- Some p
-                let textEditor = window.activeTextEditor.Value
-                let selection = textEditor.selections
 
-                do
-                    if not Panel.locked then
-                        Panel.update textEditor selection
+                if showCursorSymbol && not Panel.locked then
+                    let textEditor = window.activeTextEditor.Value
+                    Panel.update textEditor textEditor.selections
         }
+
+    let private openPanel () = revealPanel true
 
     let private updatePanel () =
         match Panel.panel with
@@ -309,60 +285,33 @@ module InfoPanel =
             Panel.update textEditor selection
         | None -> openPanel () |> ignore
 
-    let private primeDocumentationContext (request: ShowDocumentationRequest) =
-        promise {
-            match request.FileName, request.Line, request.Character with
-            | Some fileName, Some line, Some character ->
-                let! _ = LanguageService.documentation (vscode.Uri.file fileName) line character
-                return ()
-            | _ ->
-                let textEditor = window.activeTextEditor.Value
+    let private isOpenDocument (fileName: string) =
+        let uri = (vscode.Uri.file fileName).toString ()
+        workspace.textDocuments |> Seq.exists (fun doc -> doc.uri.toString () = uri)
 
-                let pos =
-                    match lastTooltipPosition with
-                    | Some pos -> Some pos
-                    | None when isFsharpTextEditor textEditor && textEditor.selections.Count > 0 ->
-                        Some textEditor.selections.[0].active
-                    | None -> None
-
-                match pos with
-                | Some pos when isFsharpTextEditor textEditor ->
-                    let doc = textEditor.document
-                    let! _ = LanguageService.documentation doc.uri (int pos.line) (int pos.character)
-                    return ()
-                | _ -> return ()
-        }
-
-    let private showDocumentation (args: ResizeArray<obj>) =
+    let private showDocumentation o =
         // If the panel doesn't exist, open it
         // This happens when using click on "Open documentation" from inside
         // the tooltip
         promise {
-            let firstArg = if args.Count > 0 then args.[0] else null
+            // A pending cursor or hover update would replace the linked documentation
+            clearTimer ()
 
-            let secondArg = if args.Count > 1 then args.[1] else null
+            match Panel.panel with
+            | Some _ -> ()
+            | None -> do! revealPanel false
 
-            try
-                match tryGetShowDocumentationRequest firstArg, tryGetShowDocumentationRequest secondArg with
-                | Some request, _
-                | None, Some request ->
-                    // An explicit documentation link click should pin the linked symbol
-                    // instead of immediately yielding back to cursor-driven updates.
-                    Panel.locked <- true
-                    Context.set "infoPanelLocked" true
+            // FSAC has no type check for a closed document.
+            // Without a file name it uses the type check of its last documentation request.
+            let fileName = !!o?FileName |> Option.filter isOpenDocument
 
-                    match Panel.panel with
-                    | Some _ -> ()
-                    | None -> do! openPanel ()
-
-                    match request.FileName, request.Line, request.Character with
-                    | Some _, Some _, Some _ -> ()
-                    | _ -> do! primeDocumentationContext request
-
-                    do! Panel.updateOnLink (toDocumentationRequest request)
-                | None, None -> ()
-            with ex ->
-                logger.Error("showDocumentation failed: %O", ex)
+            do!
+                Panel.updateOnLink
+                    { XmlSig = !!o?XmlDocSig
+                      Assembly = !!o?AssemblyName
+                      FileName = fileName
+                      Line = !!o?Line
+                      Character = !!o?Character }
         }
 
     let private selectionChanged (event: TextEditorSelectionChangeEvent) =
@@ -374,14 +323,17 @@ module InfoPanel =
 
 
     let private documentParsedHandler (event: Notifications.DocumentParsedEvent) =
-        if event.document = window.activeTextEditor.Value.document && not Panel.locked then
+        if
+            event.document = window.activeTextEditor.Value.document
+            && not Panel.locked
+            && not Panel.showsLink
+        then
             clearTimer ()
             Panel.update window.activeTextEditor.Value window.activeTextEditor.Value.selections
 
         ()
 
     let tooltipRequested (pos: Position) =
-        lastTooltipPosition <- Some pos
         let updateMode = "FSharp.infoPanelUpdate" |> Configuration.get "onCursorMove"
 
         if updateMode = "onHover" || updateMode = "both" then
@@ -422,7 +374,7 @@ module InfoPanel =
         commands.registerCommand ("fsharp.openInfoPanel.unlock", unlockPanel |> objfy2)
         |> context.Subscribe
 
-        commands.registerCommand ("fsharp.showDocumentation", variadicCommandHandler showDocumentation |> unbox)
+        commands.registerCommand ("fsharp.showDocumentation", showDocumentation |> objfy2)
         |> context.Subscribe
 
         if startLocked then
