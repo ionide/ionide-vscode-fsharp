@@ -1,3 +1,7 @@
+### 8.2.1 - 15.12.2026
+
+* Fix documentation links in tooltips and the Info Panel, such as a `<see cref>` link. The first click on such a link could open a blank Info Panel, and the documentation of the symbol at the cursor could replace the linked documentation. The linked documentation now stays until the next cursor or hover update. [#2165](https://github.com/ionide/ionide-vscode-fsharp/pull/2165) (Thanks @NatElkins!)
+
 ### 8.2.0 - 14.12.2026
 
 * [Test Explorer support for Microsoft.Testing.Platform](https://github.com/ionide/ionide-vscode-fsharp/pull/2180). Test projects that run on Microsoft.Testing.Platform are discovered, run and debugged from the test explorer, next to VSTest projects. The support is experimental and off by default: turn it on with the `FSharp.enableTestingPlatform` setting and restart. FSAC now builds the test tree for both platforms, and a test is labeled by its name below its parent, so xUnit and Expecto tests no longer show their full names. (Thanks @shayanhabibi and @farlee2121!)
