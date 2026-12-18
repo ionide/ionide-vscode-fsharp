@@ -1,3 +1,10 @@
+### 8.2.2 - 17.12.2026
+
+* Update to FSAC 0.88.3. Check out the release notes for [0.88.1](https://github.com/ionide/FsAutoComplete/releases/tag/v0.88.1), [0.88.2](https://github.com/ionide/FsAutoComplete/releases/tag/v0.88.2) and [0.88.3](https://github.com/ionide/FsAutoComplete/releases/tag/v0.88.3) for more details.
+  * Adding or removing a file that matches a `Compile` glob, such as `<Compile Include="CodeFixes/*.fs" />`, now reloads the project. [FsAutoComplete#1571](https://github.com/ionide/FsAutoComplete/pull/1571) (Thanks @xgbtxy!)
+  * "Open the documentation" now works for symbols defined in the open file. Before, it showed a doc comment error. [FsAutoComplete#1573](https://github.com/ionide/FsAutoComplete/pull/1573)
+  * FSAC indexes the source files of a large workspace faster and with fewer allocations. [FsAutoComplete#1574](https://github.com/ionide/FsAutoComplete/pull/1574) (Thanks @1eyewonder!)
+
 ### 8.2.1 - 15.12.2026
 
 * Fix documentation links in tooltips and the Info Panel, such as a `<see cref>` link. The first click on such a link could open a blank Info Panel, and the documentation of the symbol at the cursor could replace the linked documentation. The linked documentation now stays until the next cursor or hover update. [#2165](https://github.com/ionide/ionide-vscode-fsharp/pull/2165) (Thanks @NatElkins!)
