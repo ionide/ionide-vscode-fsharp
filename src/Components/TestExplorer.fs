@@ -1643,6 +1643,46 @@ module Interactions =
 
         filterExpression
 
+    module private TestMessageStackFrame =
+        open System.Text.RegularExpressions
+
+        [<Literal>]
+        let Label = "label"
+
+        [<Literal>]
+        let Path = "path"
+
+        [<Literal>]
+        let Line = "line"
+
+        let linePattern =
+            Regex $@"^\s+at\s(?<{Label}>.+)(?:\sin\s)(?<{Path}>.+):line\s(?<{Line}>\d+)"
+
+        let inline (|Groups|_|) (m: Match) =
+            if m.Success then Some m.Groups else None
+
+        let inline (|Group|_|) (name: string) (groups: GroupCollection) =
+            let v = groups[name]
+
+            if v.Success then Some v.Value else None
+
+        let ofLine (line: string) =
+            match linePattern.Match line with
+            | Groups(Group Label label & Group Path path & Group Line line) ->
+                vscode.TestMessageStackFrame.Create(
+                    label,
+                    uri = vscode.Uri.file path,
+                    position = vscode.Position.Create(float line - 1.0, 0.0)
+                )
+            | _ -> vscode.TestMessageStackFrame.Create line
+
+    module private StackTrace =
+        let ofString (stackTrace: string) =
+            TestRun.normalizeLineEndings stackTrace
+            |> _.Split("\r\n")
+            |> Seq.map TestMessageStackFrame.ofLine
+            |> ResizeArray
+
     let private displayTestResultInExplorer (testRun: TestRun) (testItem: TestItem, testResult: TestResult) =
 
         match testResult.Outcome with
@@ -1667,6 +1707,7 @@ module Interactions =
             msg.location <- TestItem.tryGetLocation testItem
             msg.expectedOutput <- testResult.Expected
             msg.actualOutput <- testResult.Actual
+            msg.stackTrace <- testResult.ErrorStackTrace |> Option.map StackTrace.ofString
 
             TestRun.showFailure testRun testItem msg testResult.Timing
 
