@@ -13,9 +13,9 @@ nuget Thoth.Json
 
 git https://github.com/ionide/ionide-fsgrammar.git master
 
-github ionide/ionide-vscode-helpers:8e81bc03f11f07b8e0811b3d4598eadc78f32f2f src/Fable.Import.VSCode.fs
-github ionide/ionide-vscode-helpers:8e81bc03f11f07b8e0811b3d4598eadc78f32f2f src/Helpers.fs
-github ionide/ionide-vscode-helpers:8e81bc03f11f07b8e0811b3d4598eadc78f32f2f src/Fable.Import.VSCode.LanguageServer.fs
+github SilkyFowl/ionide-vscode-helpers:update-package src/Fable.Import.VSCode.fs
+github SilkyFowl/ionide-vscode-helpers:update-package src/Helpers.fs
+github SilkyFowl/ionide-vscode-helpers:update-package src/Fable.Import.VSCode.LanguageServer.fs
 
 group fsac
   source https://api.nuget.org/v3/index.json

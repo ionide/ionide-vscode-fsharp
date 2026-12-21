@@ -22,7 +22,7 @@ NUGET
       Fable.Browser.Event (>= 1.6)
       Fable.Core (>= 3.2.8)
       FSharp.Core (>= 4.7.2)
-    Fable.Core (5.6)
+    Fable.Core (5.6.1)
       FSharp.Core (>= 4.7.2)
     Fable.HtmlConverter (2.1)
       Fable.Core (>= 3.1.5)
@@ -33,7 +33,7 @@ NUGET
     Fable.Promise (3.3)
       Fable.Core (>= 5.2)
       FSharp.Core (>= 4.7.2)
-    FSharp.Core (10.1.402)
+    FSharp.Core (11.0.102)
     Thoth.Json (10.5.2)
       Fable.Core (>= 5.0)
       FSharp.Core (>= 10.1.203)
@@ -41,13 +41,13 @@ GIT
   remote: https://github.com/ionide/ionide-fsgrammar.git
      (0cb968a4b8fdb2e0656b95342cdffbeff04a1248)
 GITHUB
-  remote: ionide/ionide-vscode-helpers
-    src/Fable.Import.VSCode.fs (8e81bc03f11f07b8e0811b3d4598eadc78f32f2f)
-    src/Fable.Import.VSCode.LanguageServer.fs (8e81bc03f11f07b8e0811b3d4598eadc78f32f2f)
-    src/Helpers.fs (8e81bc03f11f07b8e0811b3d4598eadc78f32f2f)
+  remote: SilkyFowl/ionide-vscode-helpers
+    src/Fable.Import.VSCode.fs (94d82063c7fdaf9ff4e981f0315fc15b1a21e39a)
+    src/Fable.Import.VSCode.LanguageServer.fs (94d82063c7fdaf9ff4e981f0315fc15b1a21e39a)
+    src/Helpers.fs (94d82063c7fdaf9ff4e981f0315fc15b1a21e39a)
 GROUP fsac
 STORAGE: PACKAGES
 RESTRICTION: == netstandard2.0
 NUGET
   remote: https://api.nuget.org/v3/index.json
-    fsautocomplete (0.88)
+    fsautocomplete (0.88.3)
