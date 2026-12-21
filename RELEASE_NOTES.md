@@ -1,3 +1,9 @@
+### 8.3.0 - 21.12.2026
+
+* Improve F# syntax highlighting for interpolated strings, function names, union cases, query expressions, and numeric suffixes. [ionide-fsgrammar#236](https://github.com/ionide/ionide-fsgrammar/pull/236) (Thanks @Thorium!)
+* Fix highlighting for documentation comments after operators such as `(<.)`. [ionide-fsgrammar#238](https://github.com/ionide/ionide-fsgrammar/pull/238) (Thanks @flaviomartil!)
+* Fix bracket matching for the multiplication operator `(*)` in expressions such as `(Seq.fold (*) 1 xs)`. [ionide-fsgrammar#210](https://github.com/ionide/ionide-fsgrammar/pull/210) (Thanks @mbottini!)
+
 ### 8.2.2 - 17.12.2026
 
 * Update to FSAC 0.88.3. Check out the release notes for [0.88.1](https://github.com/ionide/FsAutoComplete/releases/tag/v0.88.1), [0.88.2](https://github.com/ionide/FsAutoComplete/releases/tag/v0.88.2) and [0.88.3](https://github.com/ionide/FsAutoComplete/releases/tag/v0.88.3) for more details.

@@ -39,7 +39,7 @@ NUGET
       FSharp.Core (>= 10.1.203)
 GIT
   remote: https://github.com/ionide/ionide-fsgrammar.git
-     (0cb968a4b8fdb2e0656b95342cdffbeff04a1248)
+     (25a6e728d7eb5c80774898e41956e95e28da5707)
 GITHUB
   remote: ionide/ionide-vscode-helpers
     src/Fable.Import.VSCode.fs (8e81bc03f11f07b8e0811b3d4598eadc78f32f2f)
