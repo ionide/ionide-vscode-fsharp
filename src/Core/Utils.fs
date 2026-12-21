@@ -94,11 +94,11 @@ module String =
         | null -> null
         | _ -> str.Replace(oldVal, newVal)
 
-    let split separator (s: string) = s.Split separator
+    let split (separator: char[]) (s: string) = s.Split separator
 
-    let endWith ending (s: string) = s.EndsWith ending
+    let endWith (ending: string) (s: string) = s.EndsWith ending
 
-    let startWith ending (s: string) = s.StartsWith ending
+    let startWith (starting: string) (s: string) = s.StartsWith starting
 
     let quote (s: string) =
         let isQuoted (s: string) = s.StartsWith @"""" && s.EndsWith @""""

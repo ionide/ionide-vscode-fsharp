@@ -56,7 +56,7 @@ module SolutionExplorer =
     let inline pathCombine a b = a + node.path.sep + b
 
     let add' root (virtualPath: string) filepath =
-        let rec addhelper state items =
+        let rec addhelper state (items: string list) =
             match items, state.Children with
             | [], _ -> state
             | [ key ], children when children |> List.exists (fun c -> c.Key = Uri.UnescapeDataString key) -> state
