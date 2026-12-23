@@ -1658,23 +1658,31 @@ module Interactions =
         let linePattern =
             Regex $@"^\s+at\s(?<{Label}>.+)(?:\sin\s)(?<{Path}>.+):line\s(?<{Line}>\d+)"
 
-        let inline (|Groups|_|) (m: Match) =
-            if m.Success then Some m.Groups else None
+        let inline (|MatchInWorkSpace|MatchOutOfWorkspace|NoMatch|) (m: Match) =
+            if m.Success then
+                let label = m.Groups[Label].Value
+                let fileUri = vscode.Uri.file m.Groups[Path].Value
+                let lineNumber = m.Groups[Line].Value
 
-        let inline (|Group|_|) (name: string) (groups: GroupCollection) =
-            let v = groups[name]
+                let isWsDocument =
+                    Vscode.workspace.textDocuments
+                    |> Seq.exists (fun doc -> doc.uri.path = fileUri.path)
 
-            if v.Success then Some v.Value else None
+                if isWsDocument then
+                    MatchInWorkSpace(label, fileUri, lineNumber)
+                else
+                    MatchOutOfWorkspace(label, fileUri, lineNumber)
+            else
+                NoMatch
 
         let ofLine (line: string) =
             match linePattern.Match line with
-            | Groups(Group Label label & Group Path path & Group Line line) ->
-                vscode.TestMessageStackFrame.Create(
-                    label,
-                    uri = vscode.Uri.file path,
-                    position = vscode.Position.Create(float line - 1.0, 0.0)
-                )
-            | _ -> vscode.TestMessageStackFrame.Create line
+            | MatchInWorkSpace(label, fileUri, lineNumber) ->
+                let position = vscode.Position.Create(float lineNumber - 1.0, 0.0)
+
+                vscode.TestMessageStackFrame.Create(label, uri = fileUri, position = position)
+            | MatchOutOfWorkspace(_, _, _)
+            | NoMatch -> vscode.TestMessageStackFrame.Create line
 
     module private StackTrace =
         let ofString (stackTrace: string) =
