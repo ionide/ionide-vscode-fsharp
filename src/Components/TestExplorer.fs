@@ -1482,9 +1482,6 @@ module Interactions =
         }
 
     module TestRun =
-        let normalizeLineEndings str =
-            RegularExpressions.Regex.Replace(str, @"\r\n|\n\r|\n|\r", "\r\n")
-
         module Output =
             module private Ansi =
                 let yellow (text: string) = $"\u001B[33m{text}\u001B[0m"
@@ -1496,9 +1493,27 @@ module Interactions =
                 let testFailed = Ansi.red "Failed"
                 let testSkipped = Ansi.yellow "Skipped"
 
+            /// NOTE: New lines must be crlf https://code.visualstudio.com/api/extension-guides/testing#test-output
+            [<Literal>]
+            let NewLine = "\r\n"
+
+            let normalizeLineEndings str =
+                RegularExpressions.Regex.Replace(str, @"\r\n|\n\r|\n|\r", NewLine)
+
+            let normalizeOutputLine (message: string) =
+                let normalized = normalizeLineEndings message
+
+                if RegularExpressions.Regex.IsMatch(normalized, $"{NewLine}$") then
+                    normalized
+                else
+                    normalized + NewLine
+
+            let normalizeAndSplitLines (message: string) =
+                normalizeOutputLine message
+                |> fun normalized -> RegularExpressions.Regex.Split(normalized, NewLine)
+
             let appendLine (testRun: TestRun) (message: string) =
-                // NOTE: New lines must be crlf https://code.visualstudio.com/api/extension-guides/testing#test-output
-                testRun.appendOutput (sprintf "%s\r\n" (normalizeLineEndings message))
+                normalizeOutputLine message |> testRun.appendOutput
 
             let appendWarningLine (testRun: TestRun) (message: string) =
                 appendLine testRun (message |> Ansi.yellow)
@@ -1507,7 +1522,7 @@ module Interactions =
                 appendLine testRun (message |> Ansi.red)
 
         let appendOutputLineForTest (testRun: TestRun) (testItem) (message: string) =
-            let message = sprintf "%s\r\n" (normalizeLineEndings message)
+            let message = Output.normalizeOutputLine message
 
             match TestItem.tryGetLocation testItem with
             | Some location -> testRun.appendOutput (message, location, testItem)
@@ -1520,6 +1535,14 @@ module Interactions =
 
         let showFailure (testRun: TestRun) (testItem: TestItem) (message: TestMessage) (duration: float) =
             testRun.failed (testItem, !^message, duration)
+
+        let showFailureWithMessages
+            (testRun: TestRun)
+            (testItem: TestItem)
+            (messages: TestMessage seq)
+            (duration: float)
+            =
+            testRun.failed (testItem, !^(ResizeArray messages), duration)
 
         let showError (testRun: TestRun) message (testItems: TestItem array) =
             let showSingle testItem =
@@ -1685,10 +1708,11 @@ module Interactions =
             | NoMatch -> vscode.TestMessageStackFrame.Create line
 
     module private StackTrace =
+        open TestRun
+
         let ofString (stackTrace: string) =
-            TestRun.normalizeLineEndings stackTrace
-            |> _.Split("\r\n")
-            |> Seq.map TestMessageStackFrame.ofLine
+            Output.normalizeAndSplitLines stackTrace
+            |> Array.map TestMessageStackFrame.ofLine
             |> ResizeArray
 
     let private displayTestResultInExplorer (testRun: TestRun) (testItem: TestItem, testResult: TestResult) =
@@ -1703,21 +1727,36 @@ module Interactions =
             testRun.passed (testItem, testResult.Timing)
 
         | TestResultOutcome.Failed ->
+            let errorMessage =
+                testResult.ErrorMessage |> Option.defaultValue "No error reported"
+
             let fullErrorMessage =
-                match testResult.ErrorMessage with
-                | Some em ->
-                    testResult.ErrorStackTrace
-                    |> Option.map (fun stackTrace -> sprintf "%s\n%s" em stackTrace)
-                    |> Option.defaultValue em
-                | None -> "No error reported"
+                match testResult.ErrorStackTrace with
+                | Some stackTrace -> $"{errorMessage}{TestRun.Output.NewLine}{stackTrace}"
+                | None -> errorMessage
 
-            let msg = vscode.TestMessage.Create(!^fullErrorMessage)
-            msg.location <- TestItem.tryGetLocation testItem
-            msg.expectedOutput <- testResult.Expected
-            msg.actualOutput <- testResult.Actual
-            msg.stackTrace <- testResult.ErrorStackTrace |> Option.map StackTrace.ofString
+            let stackTrace = testResult.ErrorStackTrace |> Option.map StackTrace.ofString
 
-            TestRun.showFailure testRun testItem msg testResult.Timing
+            let rawMsg = vscode.TestMessage.Create !^fullErrorMessage
+            rawMsg.location <- TestItem.tryGetLocation testItem
+            rawMsg.stackTrace <- stackTrace
+
+            match testResult with
+            | {
+                  Expected = Some expected
+                  Actual = Some actual
+              } ->
+                let message =
+                    let header = TestRun.Output.normalizeAndSplitLines errorMessage |> Array.head
+
+                    $"{header}: DiffView"
+
+                let diffMsg = vscode.TestMessage.diff (!^message, expected, actual)
+                diffMsg.location <- TestItem.tryGetLocation testItem
+                diffMsg.stackTrace <- stackTrace
+
+                TestRun.showFailureWithMessages testRun testItem [ diffMsg; rawMsg ] testResult.Timing
+            | _ -> TestRun.showFailure testRun testItem rawMsg testResult.Timing
 
     let mergeTestResultsToExplorer
         (rootTestCollection: TestItemCollection)
