@@ -1736,7 +1736,6 @@ module Interactions =
                 | None -> errorMessage
 
             let stackTrace = testResult.ErrorStackTrace |> Option.map StackTrace.ofString
-
             let rawMsg = vscode.TestMessage.Create !^fullErrorMessage
             rawMsg.location <- TestItem.tryGetLocation testItem
             rawMsg.stackTrace <- stackTrace
@@ -2130,11 +2129,18 @@ module Interactions =
                     TestItem.expectedLookup expectedToRun (fun (t: TestItemDTO) ->
                         Some t.Id, TestItem.constructId t.ProjectFilePath t.FullName)
 
-                let mergeResults (shouldTrim: TrimMissing) (resultDtos: TestResultDTO array) =
-                    let actuallyRan: TestResult array =
-                        resultDtos |> Array.map TestResult.ofTestResultDTO
+                let mergedResuls = ResizeArray<TestResult>()
 
-                    mergeTestResultsToExplorer testRun shouldTrim expectedToRun actuallyRan
+                let mergeResults (shouldTrim: TrimMissing) (resultDtos: TestResultDTO array) =
+                    resultDtos
+                    |> Array.map TestResult.ofTestResultDTO
+                    |> Array.choose (fun result ->
+                        if mergedResuls.Contains result then
+                            None
+                        else
+                            mergedResuls.Add result
+                            Some result)
+                    |> mergeTestResultsToExplorer testRun shouldTrim expectedToRun
 
                 let showStarted (testItems: TestItemDTO array) =
                     try
