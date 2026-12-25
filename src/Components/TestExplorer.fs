@@ -1763,6 +1763,7 @@ module Interactions =
         (testItemFactory: TestItem.TestItemFactory)
         (tryGetLocation: TestId -> LocationRecord option)
         (testRun: TestRun)
+        (shouldDisplayResult: TestResult -> bool)
         (shouldDeleteMissing: bool)
         (expectedToRun: TestItem array)
         (testResults: TestResult array)
@@ -1811,12 +1812,15 @@ module Interactions =
             expectedToRun
             |> Array.filter (fun t -> not (matchedIds.Contains(TestItem.getRunKey t)))
 
-        expected |> Array.iter (displayTestResultInExplorer testRun)
+        expected
+        |> Array.filter (snd >> shouldDisplayResult)
+        |> Array.iter (displayTestResultInExplorer testRun)
 
         if shouldDeleteMissing then
             missing |> Array.iter tryRemove
 
         added
+        |> Array.filter shouldDisplayResult
         |> Array.iter (fun additionalResult ->
             let treeItem = getOrMakeHierarchyPath additionalResult
 
@@ -1852,10 +1856,11 @@ module Interactions =
         let Trim = true
         let NoTrim = false
 
-    type MergeTestResultsToExplorer = TestRun -> TrimMissing -> TestItem array -> TestResult array -> unit
+    type MergeTestResultsToExplorer =
+        TestRun -> (TestResult -> bool) -> TrimMissing -> TestItem array -> TestResult array -> unit
 
     let private runTestProject_withoutExceptionHandling
-        (mergeResultsToExplorer: MergeTestResultsToExplorer)
+        (mergeTestResultsToExplorer: MergeTestResultsToExplorer)
         (makeTrxPath: string -> string)
         (testRun: TestRun)
         (cancellationToken: CancellationToken)
@@ -1903,7 +1908,7 @@ module Interactions =
                 window.showWarningMessage (message) |> ignore
                 TestRun.Output.appendWarningLine testRun message
             else
-                mergeResultsToExplorer testRun TrimMissing.Trim runnableTests testResults
+                mergeTestResultsToExplorer testRun (fun _ -> true) TrimMissing.Trim runnableTests testResults
         }
 
     let runTestProject
@@ -2106,7 +2111,7 @@ module Interactions =
         }
 
     let private runTests_WithLanguageServer
-        mergeTestResultsToExplorer
+        (mergeTestResultsToExplorer: MergeTestResultsToExplorer)
         (rediscover: unit -> JS.Promise<unit>)
         (rootTestCollection: TestItemCollection)
         (req: TestRunRequest)
@@ -2130,18 +2135,19 @@ module Interactions =
                     TestItem.expectedLookup expectedToRun (fun (t: TestItemDTO) ->
                         Some t.Id, TestItem.constructId t.ProjectFilePath t.FullName)
 
-                let mergedResuls = ResizeArray<TestResult>()
+                let mergedResults = ResizeArray<TestResult>()
+
+                let shouldDisplayResult (result: TestResult) : bool =
+                    if mergedResults.Contains result then
+                        false
+                    else
+                        mergedResults.Add result
+                        true
 
                 let mergeResults (shouldTrim: TrimMissing) (resultDtos: TestResultDTO array) =
                     resultDtos
                     |> Array.map TestResult.ofTestResultDTO
-                    |> Array.choose (fun result ->
-                        if mergedResuls.Contains result then
-                            None
-                        else
-                            mergedResuls.Add result
-                            Some result)
-                    |> mergeTestResultsToExplorer testRun shouldTrim expectedToRun
+                    |> mergeTestResultsToExplorer testRun shouldDisplayResult shouldTrim expectedToRun
 
                 let showStarted (testItems: TestItemDTO array) =
                     try
