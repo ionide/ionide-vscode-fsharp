@@ -1712,6 +1712,7 @@ module Interactions =
 
         let ofString (stackTrace: string) =
             Output.normalizeAndSplitLines stackTrace
+            |> Array.filter (String.IsNullOrWhiteSpace >> not)
             |> Array.map TestMessageStackFrame.ofLine
             |> ResizeArray
 
