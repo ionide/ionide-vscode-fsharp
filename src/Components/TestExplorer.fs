@@ -1482,9 +1482,6 @@ module Interactions =
         }
 
     module TestRun =
-        let normalizeLineEndings str =
-            RegularExpressions.Regex.Replace(str, @"\r\n|\n\r|\n|\r", "\r\n")
-
         module Output =
             module private Ansi =
                 let yellow (text: string) = $"\u001B[33m{text}\u001B[0m"
@@ -1496,9 +1493,27 @@ module Interactions =
                 let testFailed = Ansi.red "Failed"
                 let testSkipped = Ansi.yellow "Skipped"
 
+            /// NOTE: New lines must be crlf https://code.visualstudio.com/api/extension-guides/testing#test-output
+            [<Literal>]
+            let NewLine = "\r\n"
+
+            let normalizeLineEndings str =
+                RegularExpressions.Regex.Replace(str, @"\r\n|\n\r|\n|\r", NewLine)
+
+            let normalizeOutputLine (message: string) =
+                let normalized = normalizeLineEndings message
+
+                if RegularExpressions.Regex.IsMatch(normalized, $"{NewLine}$") then
+                    normalized
+                else
+                    normalized + NewLine
+
+            let normalizeAndSplitLines (message: string) =
+                normalizeOutputLine message
+                |> fun normalized -> RegularExpressions.Regex.Split(normalized, NewLine)
+
             let appendLine (testRun: TestRun) (message: string) =
-                // NOTE: New lines must be crlf https://code.visualstudio.com/api/extension-guides/testing#test-output
-                testRun.appendOutput (sprintf "%s\r\n" (normalizeLineEndings message))
+                normalizeOutputLine message |> testRun.appendOutput
 
             let appendWarningLine (testRun: TestRun) (message: string) =
                 appendLine testRun (message |> Ansi.yellow)
@@ -1507,7 +1522,7 @@ module Interactions =
                 appendLine testRun (message |> Ansi.red)
 
         let appendOutputLineForTest (testRun: TestRun) (testItem) (message: string) =
-            let message = sprintf "%s\r\n" (normalizeLineEndings message)
+            let message = Output.normalizeOutputLine message
 
             match TestItem.tryGetLocation testItem with
             | Some location -> testRun.appendOutput (message, location, testItem)
@@ -1520,6 +1535,14 @@ module Interactions =
 
         let showFailure (testRun: TestRun) (testItem: TestItem) (message: TestMessage) (duration: float) =
             testRun.failed (testItem, !^message, duration)
+
+        let showFailureWithMessages
+            (testRun: TestRun)
+            (testItem: TestItem)
+            (messages: TestMessage seq)
+            (duration: float)
+            =
+            testRun.failed (testItem, !^(ResizeArray messages), duration)
 
         let showError (testRun: TestRun) message (testItems: TestItem array) =
             let showSingle testItem =
@@ -1643,6 +1666,56 @@ module Interactions =
 
         filterExpression
 
+    module private TestMessageStackFrame =
+        open System.Text.RegularExpressions
+
+        [<Literal>]
+        let Label = "label"
+
+        [<Literal>]
+        let Path = "path"
+
+        [<Literal>]
+        let Line = "line"
+
+        let linePattern =
+            Regex $@"^\s+at\s(?<{Label}>.+)(?:\sin\s)(?<{Path}>.+):line\s(?<{Line}>\d+)"
+
+        let inline (|MatchInWorkSpace|MatchOutOfWorkspace|NoMatch|) (m: Match) =
+            if m.Success then
+                let label = m.Groups[Label].Value
+                let fileUri = vscode.Uri.file m.Groups[Path].Value
+                let lineNumber = m.Groups[Line].Value
+
+                let isWsDocument =
+                    Vscode.workspace.textDocuments
+                    |> Seq.exists (fun doc -> doc.uri.path = fileUri.path)
+
+                if isWsDocument then
+                    MatchInWorkSpace(label, fileUri, lineNumber)
+                else
+                    MatchOutOfWorkspace(label, fileUri, lineNumber)
+            else
+                NoMatch
+
+        let ofLine (line: string) =
+            match linePattern.Match line with
+            | MatchInWorkSpace(label, fileUri, lineNumber) ->
+                let position = vscode.Position.Create(float lineNumber - 1.0, 0.0)
+
+                vscode.TestMessageStackFrame.Create(label, uri = fileUri, position = position)
+            | MatchOutOfWorkspace(_, _, _)
+            | NoMatch -> vscode.TestMessageStackFrame.Create line
+
+    module private StackTrace =
+        open TestRun
+
+        let ofString (stackTrace: string) =
+            Output.normalizeAndSplitLines stackTrace
+            |> Array.filter (String.IsNullOrWhiteSpace >> not)
+            |> Array.map TestMessageStackFrame.ofLine
+            |> ResizeArray
+
     let private displayTestResultInExplorer (testRun: TestRun) (testItem: TestItem, testResult: TestResult) =
 
         match testResult.Outcome with
@@ -1655,26 +1728,42 @@ module Interactions =
             testRun.passed (testItem, testResult.Timing)
 
         | TestResultOutcome.Failed ->
+            let errorMessage =
+                testResult.ErrorMessage |> Option.defaultValue "No error reported"
+
             let fullErrorMessage =
-                match testResult.ErrorMessage with
-                | Some em ->
-                    testResult.ErrorStackTrace
-                    |> Option.map (fun stackTrace -> sprintf "%s\n%s" em stackTrace)
-                    |> Option.defaultValue em
-                | None -> "No error reported"
+                match testResult.ErrorStackTrace with
+                | Some stackTrace -> $"{errorMessage}{TestRun.Output.NewLine}{stackTrace}"
+                | None -> errorMessage
 
-            let msg = vscode.TestMessage.Create(!^fullErrorMessage)
-            msg.location <- TestItem.tryGetLocation testItem
-            msg.expectedOutput <- testResult.Expected
-            msg.actualOutput <- testResult.Actual
+            let stackTrace = testResult.ErrorStackTrace |> Option.map StackTrace.ofString
+            let rawMsg = vscode.TestMessage.Create !^fullErrorMessage
+            rawMsg.location <- TestItem.tryGetLocation testItem
+            rawMsg.stackTrace <- stackTrace
 
-            TestRun.showFailure testRun testItem msg testResult.Timing
+            match testResult with
+            | {
+                  Expected = Some expected
+                  Actual = Some actual
+              } ->
+                let message =
+                    let header = TestRun.Output.normalizeAndSplitLines errorMessage |> Array.head
+
+                    $"{header}: DiffView"
+
+                let diffMsg = vscode.TestMessage.diff (!^message, expected, actual)
+                diffMsg.location <- TestItem.tryGetLocation testItem
+                diffMsg.stackTrace <- stackTrace
+
+                TestRun.showFailureWithMessages testRun testItem [ diffMsg; rawMsg ] testResult.Timing
+            | _ -> TestRun.showFailure testRun testItem rawMsg testResult.Timing
 
     let mergeTestResultsToExplorer
         (rootTestCollection: TestItemCollection)
         (testItemFactory: TestItem.TestItemFactory)
         (tryGetLocation: TestId -> LocationRecord option)
         (testRun: TestRun)
+        (shouldDisplayResult: TestResult -> bool)
         (shouldDeleteMissing: bool)
         (expectedToRun: TestItem array)
         (testResults: TestResult array)
@@ -1723,12 +1812,15 @@ module Interactions =
             expectedToRun
             |> Array.filter (fun t -> not (matchedIds.Contains(TestItem.getRunKey t)))
 
-        expected |> Array.iter (displayTestResultInExplorer testRun)
+        expected
+        |> Array.filter (snd >> shouldDisplayResult)
+        |> Array.iter (displayTestResultInExplorer testRun)
 
         if shouldDeleteMissing then
             missing |> Array.iter tryRemove
 
         added
+        |> Array.filter shouldDisplayResult
         |> Array.iter (fun additionalResult ->
             let treeItem = getOrMakeHierarchyPath additionalResult
 
@@ -1764,10 +1856,11 @@ module Interactions =
         let Trim = true
         let NoTrim = false
 
-    type MergeTestResultsToExplorer = TestRun -> TrimMissing -> TestItem array -> TestResult array -> unit
+    type MergeTestResultsToExplorer =
+        TestRun -> (TestResult -> bool) -> TrimMissing -> TestItem array -> TestResult array -> unit
 
     let private runTestProject_withoutExceptionHandling
-        (mergeResultsToExplorer: MergeTestResultsToExplorer)
+        (mergeTestResultsToExplorer: MergeTestResultsToExplorer)
         (makeTrxPath: string -> string)
         (testRun: TestRun)
         (cancellationToken: CancellationToken)
@@ -1815,7 +1908,7 @@ module Interactions =
                 window.showWarningMessage (message) |> ignore
                 TestRun.Output.appendWarningLine testRun message
             else
-                mergeResultsToExplorer testRun TrimMissing.Trim runnableTests testResults
+                mergeTestResultsToExplorer testRun (fun _ -> true) TrimMissing.Trim runnableTests testResults
         }
 
     let runTestProject
@@ -2018,7 +2111,7 @@ module Interactions =
         }
 
     let private runTests_WithLanguageServer
-        mergeTestResultsToExplorer
+        (mergeTestResultsToExplorer: MergeTestResultsToExplorer)
         (rediscover: unit -> JS.Promise<unit>)
         (rootTestCollection: TestItemCollection)
         (req: TestRunRequest)
@@ -2042,11 +2135,19 @@ module Interactions =
                     TestItem.expectedLookup expectedToRun (fun (t: TestItemDTO) ->
                         Some t.Id, TestItem.constructId t.ProjectFilePath t.FullName)
 
-                let mergeResults (shouldTrim: TrimMissing) (resultDtos: TestResultDTO array) =
-                    let actuallyRan: TestResult array =
-                        resultDtos |> Array.map TestResult.ofTestResultDTO
+                let mergedResults = ResizeArray<TestResult>()
 
-                    mergeTestResultsToExplorer testRun shouldTrim expectedToRun actuallyRan
+                let shouldDisplayResult (result: TestResult) : bool =
+                    if mergedResults.Contains result then
+                        false
+                    else
+                        mergedResults.Add result
+                        true
+
+                let mergeResults (shouldTrim: TrimMissing) (resultDtos: TestResultDTO array) =
+                    resultDtos
+                    |> Array.map TestResult.ofTestResultDTO
+                    |> mergeTestResultsToExplorer testRun shouldDisplayResult shouldTrim expectedToRun
 
                 let showStarted (testItems: TestItemDTO array) =
                     try

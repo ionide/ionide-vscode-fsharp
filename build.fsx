@@ -293,7 +293,7 @@ pipeline "Detect" {
 
                 // checked before the tag, because an older version can have a tag but no heading
                 if Version.Parse version < newest then
-                    failwith $"RELEASE_NOTES.md: version %s{version} is older than the newest release, %O{newest}."
+                    failwith $"RELEASE_NOTES.md: version %s{version} is older than the newest release, {newest}."
                 elif tags.Contains version then
                     printfn $"%s{version} is already released, nothing to do."
                 else

@@ -180,7 +180,7 @@ module Webviews =
             let scripts = defaultArg scripts Seq.empty<string>
 
             let vsUIWebkit =
-                Fable.Import.VSCode.vscode.Uri.joinPath (ctx.extensionUri, "toolkit.min.js")
+                vscode.Uri.joinPath (ctx.extensionUri, "toolkit.min.js")
                 |> wbp.webview.asWebviewUri
 
             wbp.webview.html <-
