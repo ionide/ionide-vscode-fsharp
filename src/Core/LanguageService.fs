@@ -7,6 +7,7 @@ open Fable.Import
 open Fable.Import.VSCode
 open Fable.Import.VSCode.Vscode
 open Ionide.VSCode.Helpers
+open Ionide.VSCode.Helpers.VscodeExtensions
 open Semver
 
 open DTO
@@ -43,7 +44,6 @@ module LanguageService =
         ConsoleAndOutputChannelLogger(Some "LanguageService", Level.DEBUG, Some defaultOutputChannel, Some Level.DEBUG)
 
     module Types =
-        open Fable.Import.VSCode.Vscode
         type PlainNotification = { content: string }
 
 
@@ -98,8 +98,8 @@ module LanguageService =
 
         type LspRange =
             {
-                start: Fable.Import.VSCode.Vscode.Position
-                ``end``: Fable.Import.VSCode.Vscode.Position
+                start: Vscode.Position
+                ``end``: Vscode.Position
             }
 
         type TestRunRequest =
@@ -143,18 +143,13 @@ module LanguageService =
 
     let selector: DocumentSelector =
         let fileSchemeFilter: DocumentFilter =
-            jsOptions<TextDocumentFilter>(fun f ->
-                f.language <- Some "fsharp"
-                f.scheme <- Some "file")
-            |> U2.Case1
+            DocumentFilter.Create(language = "fsharp", scheme = "file")
+
 
         let untitledSchemeFilter: DocumentFilter =
-            jsOptions<TextDocumentFilter>(fun f ->
-                f.language <- Some "fsharp"
-                f.scheme <- Some "untitled")
-            |> U2.Case1
+            DocumentFilter.Create(language = "fsharp", scheme = "untitled")
 
-        [| U2.Case2 fileSchemeFilter; U2.Case2 untitledSchemeFilter |]
+        U3.Case3 [| U2.Case1 fileSchemeFilter; U2.Case1 untitledSchemeFilter |]
 
     //TODO: remove (-> use URI instead)
     let private handleUntitled (fn: string) =

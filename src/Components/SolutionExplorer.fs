@@ -6,6 +6,7 @@ open Fable.Core.JsInterop
 open Fable.Import.VSCode
 open Fable.Import.VSCode.Vscode
 open Ionide.VSCode.Helpers
+open Ionide.VSCode.Helpers.VscodeExtensions
 open System.Text.RegularExpressions
 
 open DTO
@@ -55,7 +56,7 @@ module SolutionExplorer =
     let inline pathCombine a b = a + node.path.sep + b
 
     let add' root (virtualPath: string) filepath =
-        let rec addhelper state items =
+        let rec addhelper state (items: string list) =
             match items, state.Children with
             | [], _ -> state
             | [ key ], children when children |> List.exists (fun c -> c.Key = Uri.UnescapeDataString key) -> state
@@ -548,7 +549,10 @@ module SolutionExplorer =
 
                 ti.contextValue <- Some(sprintf "ionide.projectExplorer.%s" context)
 
-                let icon, resourceUri =
+                let icon, resourceUri: option<U2<string, IconPath>> * option<Uri> =
+                    let themeIcon = U3.Case3 >> U2.Case2 >> Some
+                    let lightAndDark = U3.Case2 >> U2.Case2 >> Some
+
                     match element with
                     | File(_, path, _, _, _)
                     | ProjectNotLoaded(_, path, _)
@@ -557,20 +561,17 @@ module SolutionExplorer =
                     | ProjectNotRestored(_, path, _, _)
                     | ProjectLanguageNotSupported(_, path, _)
                     | Project(_, path, _, _, _, _, _, _)
-                    | Solution(_, path, _, _) -> vscode.ThemeIcon.File |> U4.Case4 |> Some, vscode.Uri.file path |> Some
-                    | Folder(_, _, path, _, _) ->
-                        vscode.ThemeIcon.Folder |> U4.Case4 |> Some, vscode.Uri.file path |> Some
+                    | Solution(_, path, _, _) -> themeIcon vscode.ThemeIcon.File, vscode.Uri.file path |> Some
+                    | Folder(_, _, path, _, _) -> themeIcon vscode.ThemeIcon.Folder, vscode.Uri.file path |> Some
                     | PackageReferenceList _
                     | ProjectReferencesList _
-                    | WorkspaceFolder _ -> vscode.ThemeIcon.Folder |> U4.Case4 |> Some, None
+                    | WorkspaceFolder _ -> themeIcon vscode.ThemeIcon.Folder, None
                     | PackageReference(_, path, _, _)
                     | ProjectReference(_, path, _, _) ->
-                        let light = (plugPath + "/images/circuit-board-light.svg") |> U2.Case1
+                        let light = plugPath + "/images/circuit-board-light.svg" |> vscode.Uri.file
+                        let dark = plugPath + "/images/circuit-board-dark.svg" |> vscode.Uri.file
 
-                        let dark = (plugPath + "/images/circuit-board-dark.svg") |> U2.Case1
-
-                        let p = {| light = light; dark = dark |} |> U4.Case3
-                        p |> Some, vscode.Uri.file path |> Some
+                        lightAndDark {| light = light; dark = dark |}, vscode.Uri.file path |> Some
                     | Workspace _ -> None, None
 
                 ti.iconPath <- icon
@@ -772,50 +773,50 @@ module SolutionExplorer =
         (prompt: string)
         (prefilled: string Option)
         =
-        let opts = createEmpty<InputBoxOptions>
-        opts.placeHolder <- Some "new.fs"
-        opts.value <- prefilled
-        opts.prompt <- Some prompt
+        let opts =
+            InputBoxOptions.Create(
+                placeHolder = "new.fs",
+                ?value = prefilled,
+                prompt = prompt,
+                validateInput =
+                    fun userInput ->
+                        // Add .fs extension if not present
+                        // This is to mirror the logic from the command as we don't force
+                        // user to provide the extension and auto add it if needed
+                        // Maxime Mangel:
+                        // I am not sure if this is the best way to do it because an fsproj
+                        // can have other file extensions than .fs
+                        let userInput = handleUntitled userInput
 
-        opts.validateInput <-
-            fun userInput ->
-                // Add .fs extension if not present
-                // This is to mirror the logic from the command as we don't force
-                // user to provide the extension and auto add it if needed
-                // Maxime Mangel:
-                // I am not sure if this is the best way to do it because an fsproj
-                // can have other file extensions than .fs
-                let userInput = handleUntitled userInput
+                        let fileExist =
+                            existingFiles
+                            |> List.tryFind (fun file ->
+                                match file with
+                                | Workspace _
+                                | Solution _
+                                | WorkspaceFolder _
+                                | PackageReferenceList _
+                                | ProjectReferencesList _
+                                | ProjectNotLoaded _
+                                | ProjectLoading _
+                                | ProjectFailedToLoad _
+                                | ProjectNotRestored _
+                                | ProjectLanguageNotSupported _
+                                | Project _
+                                | Folder _
+                                | PackageReference _
+                                | ProjectReference _ -> false
+                                | File(_, filePath, _, _, _) ->
+                                    let projDir = node.path.dirname proj
+                                    // Need to compute the relative path from the project in order to match the user input
+                                    let relativeFilePathFromProject = node.path.relative (projDir, filePath)
+                                    // Sanitize the path for comparison
+                                    userInput.Replace("\\", "/") = relativeFilePathFromProject.Replace("\\", "/"))
 
-                let fileExist =
-                    existingFiles
-                    |> List.tryFind (fun file ->
-                        match file with
-                        | Workspace _
-                        | Solution _
-                        | WorkspaceFolder _
-                        | PackageReferenceList _
-                        | ProjectReferencesList _
-                        | ProjectNotLoaded _
-                        | ProjectLoading _
-                        | ProjectFailedToLoad _
-                        | ProjectNotRestored _
-                        | ProjectLanguageNotSupported _
-                        | Project _
-                        | Folder _
-                        | PackageReference _
-                        | ProjectReference _ -> false
-                        | File(_, filePath, _, _, _) ->
-                            let projDir = node.path.dirname proj
-                            // Need to compute the relative path from the project in order to match the user input
-                            let relativeFilePathFromProject = node.path.relative (projDir, filePath)
-                            // Sanitize the path for comparison
-                            userInput.Replace("\\", "/") = relativeFilePathFromProject.Replace("\\", "/"))
-
-                match fileExist with
-                | Some _ -> Some <| U2.Case1 "File already exists"
-                | None -> None
-
+                        match fileExist with
+                        | Some _ -> Some <| U3.Case1 "File already exists"
+                        | None -> None
+            )
 
         window.showInputBox opts
 

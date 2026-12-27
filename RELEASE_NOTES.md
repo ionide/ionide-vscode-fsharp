@@ -1,3 +1,7 @@
+### Unreleased
+
+* Improve Test Explorer failure details and prevent duplicate MTP result messages.
+
 ### 8.3.0 - 21.12.2026
 
 * Improve F# syntax highlighting for interpolated strings, function names, union cases, query expressions, and numeric suffixes. [ionide-fsgrammar#236](https://github.com/ionide/ionide-fsgrammar/pull/236) (Thanks @Thorium!)
