@@ -28,8 +28,8 @@ async function main() {
       timedOut = true;
       logFailure(
         `VS Code did not finish the smoke test within ${runTimeoutMs / 60_000} minutes, closing it. ` +
-          "Without the \"is active\" line from suite.js above, an extension hung while it activated on the workspace. " +
-          "Otherwise the last line from suite.js shows how far it got. If that line is \"FSAC answered\" or a failure, VS Code hung while it closed.",
+        "Without the \"is active\" line from suite.js above, an extension hung while it activated on the workspace. " +
+        "Otherwise the last line from suite.js shows how far it got. If that line is \"FSAC answered\" or a failure, VS Code hung while it closed.",
       );
       // test-electron closes VS Code on the first Ctrl+C, and kills it on the second
       process.emit("SIGINT");
@@ -40,7 +40,11 @@ async function main() {
       vscodeExecutablePath,
       extensionDevelopmentPath: [path.join(root, "release"), path.join(__dirname, "csharp-stub")],
       extensionTestsPath: path.join(__dirname, "suite.js"),
-      extensionTestsEnv: { SMOKE_TEST_STARTED: String(started) },
+      extensionTestsEnv: {
+        SMOKE_TEST_STARTED: String(started),
+        // Prevent an inherited portable profile from overriding the test's isolated data directories.
+        VSCODE_PORTABLE: undefined
+      },
       // test-electron adds --disable-workspace-trust, --no-sandbox and --disable-updates itself
       launchArgs: [path.join(__dirname, "workspace"), "--disable-extensions"],
     });
